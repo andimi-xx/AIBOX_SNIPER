@@ -1,0 +1,1993 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulasi Sniper 3D Wireframe Taktis</title>
+    <!-- Tailwind CSS untuk antarmuka HUD yang responsif dan modern -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js untuk rendering 3D Wireframe -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts: Share Tech Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #060a0f;
+            color: #00ff88;
+            font-family: 'Share Tech Mono', monospace;
+        }
+        #game-canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            cursor: crosshair;
+        }
+        .scanlines {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background: linear-gradient(
+                to bottom,
+                rgba(255,255,255,0),
+                rgba(255,255,255,0) 50%,
+                rgba(0,255,136,0.025) 50%,
+                rgba(0,255,136,0.025)
+            );
+            background-size: 100% 4px;
+            z-index: 5;
+        }
+        #scope-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 10;
+            opacity: 0;
+            transition: opacity 0.14s ease-out;
+            background: radial-gradient(circle at center, transparent 29%, rgba(2, 8, 12, 0.96) 34%, #000 100%);
+        }
+        #scope-overlay.active {
+            opacity: 1;
+        }
+        #hit-marker {
+            transition: transform 0.08s ease-out, opacity 0.12s ease-out;
+        }
+        .hud-panel {
+            background: rgba(6, 12, 18, 0.78);
+            border: 1px solid rgba(0, 212, 255, 0.35);
+            box-shadow: 0 0 14px rgba(0, 212, 255, 0.08);
+            backdrop-filter: blur(5px);
+        }
+        .glow-text {
+            text-shadow: 0 0 8px rgba(0, 255, 136, 0.55);
+        }
+        .btn-tactical {
+            background: rgba(0, 255, 136, 0.12);
+            border: 1px solid #00ff88;
+            color: #00ff88;
+            transition: all 0.2s ease;
+        }
+        .btn-tactical:hover {
+            background: rgba(0, 255, 136, 0.26);
+            box-shadow: 0 0 15px rgba(0, 255, 136, 0.45);
+        }
+        .btn-diff.active {
+            background: rgba(0, 212, 255, 0.28);
+            border-color: #00d4ff;
+            color: #ffffff;
+            box-shadow: 0 0 10px rgba(0, 212, 255, 0.5);
+        }
+        /* Tema warna dinamis per senjata */
+        .weapon-card {
+            background: rgba(6, 12, 18, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            transition: all 0.18s ease;
+            cursor: pointer;
+        }
+        .weapon-card:hover {
+            border-color: rgba(255, 255, 255, 0.45);
+            background: rgba(15, 28, 40, 0.9);
+        }
+        .weapon-card.active {
+            border-width: 1.5px;
+            box-shadow: 0 0 12px var(--accent-glow, rgba(0, 255, 136, 0.45));
+            background: rgba(10, 22, 32, 0.95);
+        }
+        #nuke-flash {
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(circle, #ffffff 0%, #fff3b0 40%, #ff6a00 85%, transparent 100%);
+            opacity: 0;
+            pointer-events: none;
+            z-index: 50;
+            transition: opacity 0.08s ease-out;
+        }
+    </style>
+</head>
+<body>
+    <div class="scanlines"></div>
+    <!-- Kilatan Putih Nuklir -->
+    <div id="nuke-flash"></div>
+
+    <!-- Kanvas 3D Three.js -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Overlay Scope Sniper & Mil-Dot Taktis -->
+    <div id="scope-overlay">
+        <svg class="w-full h-full" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice">
+            <circle id="scope-ring-outer" cx="500" cy="500" r="295" fill="none" stroke="#00ff88" stroke-width="1.5" opacity="0.65" />
+            <circle id="scope-ring-inner" cx="500" cy="500" r="284" fill="none" stroke="#00d4ff" stroke-width="0.6" stroke-dasharray="4 6" opacity="0.45" />
+            <!-- Garis Crosshair -->
+            <line id="scope-line-h" x1="205" y1="500" x2="795" y2="500" stroke="#00ff88" stroke-width="1" opacity="0.7" />
+            <line id="scope-line-v" x1="500" y1="205" x2="500" y2="795" stroke="#00ff88" stroke-width="1" opacity="0.7" />
+            <!-- Mil-Dot Horizontal (Angin) -->
+            <g id="scope-ticks-h" stroke="#00ff88" stroke-width="1.2" opacity="0.85">
+                <line x1="460" y1="495" x2="460" y2="505" />
+                <line x1="420" y1="493" x2="420" y2="507" />
+                <line x1="380" y1="491" x2="380" y2="509" />
+                <line x1="540" y1="495" x2="540" y2="505" />
+                <line x1="580" y1="493" x2="580" y2="507" />
+                <line x1="620" y1="491" x2="620" y2="509" />
+            </g>
+            <!-- Mil-Dot Vertikal (Bullet Drop) -->
+            <g id="scope-ticks-v" stroke="#00ff88" stroke-width="1.2" opacity="0.85">
+                <line x1="495" y1="530" x2="505" y2="530" />
+                <line x1="492" y1="560" x2="508" y2="560" />
+                <line x1="495" y1="590" x2="505" y2="590" />
+                <line x1="491" y1="620" x2="509" y2="620" />
+                <line x1="495" y1="470" x2="505" y2="470" />
+                <line x1="492" y1="440" x2="508" y2="440" />
+            </g>
+            <circle id="scope-dot" cx="500" cy="500" r="2.5" fill="#ff3355" />
+            <text x="518" y="484" fill="#00d4ff" font-size="11" id="scope-range-svg">JARAK: --- M</text>
+            <text x="518" y="518" fill="#ffaa00" font-size="10" id="scope-wind-svg">ANGIN: 0.0</text>
+            <text x="518" y="465" fill="#00ff88" font-size="10" id="scope-weapon-svg">SNIPER .308</text>
+            <text x="360" y="484" fill="#ff3355" font-size="10" id="scope-lock-svg"></text>
+        </svg>
+    </div>
+
+    <!-- Reticle Standar (1x Zoom) -->
+    <div id="hip-reticle" class="fixed inset-0 pointer-events-none flex items-center justify-center z-20">
+        <div class="relative w-8 h-8">
+            <div class="absolute top-0 left-1/2 -translate-x-1/2 w-[1px] h-2.5 bg-[#00ff88]"></div>
+            <div class="absolute bottom-0 left-1/2 -translate-x-1/2 w-[1px] h-2.5 bg-[#00ff88]"></div>
+            <div class="absolute left-0 top-1/2 -translate-y-1/2 h-[1px] w-2.5 bg-[#00ff88]"></div>
+            <div class="absolute right-0 top-1/2 -translate-y-1/2 h-[1px] w-2.5 bg-[#00ff88]"></div>
+            <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-[#ff3355]"></div>
+        </div>
+    </div>
+
+    <!-- Hit Marker -->
+    <div id="hit-marker" class="fixed inset-0 pointer-events-none flex items-center justify-center z-30 opacity-0 scale-150">
+        <svg class="w-11 h-11" viewBox="0 0 40 40">
+            <line x1="7" y1="7" x2="15" y2="15" stroke="#ff3355" stroke-width="2.6" />
+            <line x1="33" y1="7" x2="25" y2="15" stroke="#ff3355" stroke-width="2.6" />
+            <line x1="7" y1="33" x2="15" y2="25" stroke="#ff3355" stroke-width="2.6" />
+            <line x1="33" y1="33" x2="25" y2="25" stroke="#ff3355" stroke-width="2.6" />
+        </svg>
+    </div>
+
+    <!-- Notifikasi Tengah Layar -->
+    <div id="center-toast" class="fixed top-1/4 left-1/2 -translate-x-1/2 z-30 pointer-events-none text-center opacity-0 transition-opacity duration-200">
+        <div id="toast-title" class="text-xl md:text-2xl font-bold tracking-widest glow-text"></div>
+        <div id="toast-sub" class="text-xs md:text-sm text-cyan-200"></div>
+    </div>
+
+    <!-- HUD Taktis Utama -->
+    <div id="hud-container" class="fixed inset-0 pointer-events-none z-20 p-3 md:p-4 flex flex-col justify-between hidden">
+        <!-- Baris Atas -->
+        <div class="flex flex-wrap justify-between items-start gap-2.5">
+            <!-- Panel Skor & Status -->
+            <div class="hud-panel rounded-lg p-3 min-w-[185px]">
+                <div class="text-[10px] text-cyan-300 tracking-widest">SKOR OPERASI</div>
+                <div id="hud-score" class="text-2xl md:text-3xl font-bold glow-text">0000</div>
+                <div class="mt-1.5 flex items-center justify-between text-xs border-t border-cyan-500/30 pt-1">
+                    <span>TARGET AKTIF:</span>
+                    <span id="hud-remaining" class="text-rose-400 font-bold">0</span>
+                </div>
+                <div class="flex items-center justify-between text-xs">
+                    <span>HEADSHOT:</span>
+                    <span id="hud-headshots" class="text-amber-300 font-bold">0</span>
+                </div>
+                <div class="flex items-center justify-between text-xs">
+                    <span>WAKTU:</span>
+                    <span id="hud-timer" class="text-cyan-200">00:00</span>
+                </div>
+            </div>
+
+            <!-- Panel Rangefinder, Angin, & Zoom -->
+            <div class="hud-panel rounded-lg px-4 py-2 flex items-center gap-4">
+                <div class="text-center">
+                    <div class="text-[10px] text-cyan-300">JARAK BIDIK</div>
+                    <div id="hud-range" class="text-lg font-bold text-white">--- m</div>
+                </div>
+                <div class="h-8 w-[1px] bg-cyan-500/30"></div>
+                <div class="text-center">
+                    <div class="text-[10px] text-cyan-300">ANGIN</div>
+                    <div class="flex items-center justify-center gap-1.5">
+                        <span id="hud-wind-arrow" class="text-amber-400 text-lg font-bold">→</span>
+                        <span id="hud-wind-val" class="text-sm font-bold text-amber-300">0.0 m/s</span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="btn-reset-targets" class="pointer-events-auto btn-tactical rounded px-3 py-1.5 text-xs tracking-wider uppercase font-bold border-amber-400 text-amber-300 bg-amber-500/10 hover:bg-amber-500/25">
+                        ↺ Reset Target
+                    </button>
+                    <button id="btn-new-city" class="pointer-events-auto btn-tactical rounded px-3 py-1.5 text-xs tracking-wider uppercase font-bold">
+                        ↻ Kota Baru
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Baris Bawah: Stamina, Amunisi, Arsenal Senjata (1-6), & Minimap Radar -->
+        <div class="flex flex-wrap justify-between items-end gap-2.5">
+            <!-- Stamina & Amunisi -->
+            <div class="flex flex-wrap items-end gap-2.5">
+                <div class="hud-panel rounded-lg p-2.5 w-44">
+                    <div class="flex justify-between text-[10px] mb-1">
+                        <span class="text-cyan-300">NAPAS [SHIFT]</span>
+                        <span id="hud-breath-status" class="text-emerald-300">NORMAL</span>
+                    </div>
+                    <div class="w-full h-2 bg-slate-900 rounded overflow-hidden border border-emerald-500/40">
+                        <div id="hud-stamina-bar" class="h-full bg-emerald-400 transition-all duration-75" style="width: 100%;"></div>
+                    </div>
+                </div>
+
+                <div class="hud-panel rounded-lg p-2.5 min-w-[205px]" id="ammo-panel">
+                    <div class="flex justify-between items-center text-[10px] tracking-widest">
+                        <span id="hud-weapon-name" class="text-emerald-300 font-bold">SNIPER TAKTIS .308</span>
+                        <span id="hud-weapon-cal" class="text-cyan-300">.308 WIN</span>
+                    </div>
+                    <div class="flex items-baseline gap-2 mt-0.5">
+                        <span id="hud-ammo" class="text-3xl font-bold text-white glow-text">5</span>
+                        <span class="text-sm text-emerald-400">/ <span id="hud-ammo-max">5</span></span>
+                        <span id="hud-weapon-stats" class="ml-auto text-[10px] text-amber-300 text-right leading-tight">
+                            DMG: 100 | RAD: 0m
+                        </span>
+                    </div>
+                    <div id="hud-reload-hint" class="text-[9px] text-cyan-200/80 mt-0.5">[1-6] SENJATA | [R] RELOAD | [KLIK KANAN] SCOPE</div>
+                </div>
+            </div>
+
+            <!-- Panel Arsenal Senjata (Klik atau Tombol 1-6) -->
+            <div class="pointer-events-auto hud-panel rounded-lg p-2 flex flex-wrap gap-1.5 max-w-[540px]" id="arsenal-bar">
+                <!-- Diisi secara dinamis oleh JavaScript -->
+            </div>
+
+            <!-- Minimap Taktis 2D (Gaya Google Maps Satelit/Radar) -->
+            <div class="hud-panel rounded-lg p-2 flex flex-col items-center">
+                <div class="w-full flex justify-between text-[9px] text-cyan-300 tracking-widest mb-1 px-1">
+                    <span>RADAR KOTA 2D</span>
+                    <span id="minimap-sector" class="text-amber-300">SEKTOR-01</span>
+                </div>
+                <canvas id="minimap-canvas" width="160" height="160" class="rounded border border-cyan-500/40 bg-[#04090f]"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Layar Mulai -->
+    <div id="start-screen" class="fixed inset-0 z-40 flex items-center justify-center bg-[#060a0f]/90 backdrop-blur-sm p-4">
+        <div class="hud-panel rounded-xl max-w-xl w-full p-6 md:p-8 text-center border-2 border-cyan-400/60">
+            <div class="text-xs tracking-[0.35em] text-cyan-300 mb-2">SIMULASI TAKTIS URBAN 3D</div>
+            <h1 class="text-3xl md:text-4xl font-bold glow-text tracking-wider mb-3">SNIPER WIREFRAME 3D</h1>
+            <p class="text-sm text-emerald-100/80 mb-5">
+                Lumpuhkan target realistis di kota acak bergaya Google Maps 3D: <strong>Orang Patroli</strong> (incar kepala untuk headshot), <strong>Kendaraan Taktis</strong>, <strong>Helikopter Pengintai</strong>, dan <strong>Menara Radar</strong>.
+            </p>
+
+            <!-- Pilih Tingkat Kesulitan -->
+            <div class="mb-5">
+                <div class="text-[11px] text-cyan-300 tracking-widest mb-2">PILIH TINGKAT KESULITAN</div>
+                <div class="grid grid-cols-3 gap-2">
+                    <button type="button" data-diff="mudah" class="btn-diff btn-tactical rounded py-2 text-xs font-bold uppercase">MUDAH</button>
+                    <button type="button" data-diff="normal" class="btn-diff active btn-tactical rounded py-2 text-xs font-bold uppercase">NORMAL</button>
+                    <button type="button" data-diff="sulit" class="btn-diff btn-tactical rounded py-2 text-xs font-bold uppercase">SULIT</button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 text-left text-xs bg-black/50 rounded-lg p-3.5 mb-6 border border-cyan-500/30">
+                <div><span class="text-amber-300 font-bold">Mouse / Drag:</span> Bidik</div>
+                <div><span class="text-amber-300 font-bold">Klik Kiri:</span> Tembak</div>
+                <div><span class="text-amber-300 font-bold">Tombol 1 - 6:</span> Ganti Senjata</div>
+                <div><span class="text-amber-300 font-bold">Klik Kanan / Z:</span> Toggle Scope</div>
+                <div><span class="text-amber-300 font-bold">Scroll Mouse:</span> Zoom Optik</div>
+                <div><span class="text-amber-300 font-bold">Tahan Shift / R:</span> Napas / Reload</div>
+            </div>
+            <button id="btn-start" class="btn-tactical rounded-lg px-8 py-3 text-lg font-bold tracking-widest uppercase w-full">
+                MULAI MISI
+            </button>
+        </div>
+    </div>
+
+    <!-- Layar Selesai -->
+    <div id="end-screen" class="fixed inset-0 z-40 hidden items-center justify-center bg-[#060a0f]/90 backdrop-blur-sm p-4">
+        <div class="hud-panel rounded-xl max-w-md w-full p-6 md:p-8 text-center border-2 border-emerald-400/70">
+            <div class="text-xs tracking-[0.35em] text-cyan-300 mb-2">LAPORAN OPERASI</div>
+            <h2 class="text-3xl font-bold glow-text tracking-wider mb-4">MISI SELESAI</h2>
+            <div class="space-y-2 text-sm bg-black/50 rounded-lg p-4 mb-6 border border-cyan-500/30">
+                <div class="flex justify-between"><span>Skor Akhir:</span><span id="end-score" class="font-bold text-amber-300">0</span></div>
+                <div class="flex justify-between"><span>Total Headshot:</span><span id="end-headshots" class="font-bold text-rose-400">0</span></div>
+                <div class="flex justify-between"><span>Waktu Operasi:</span><span id="end-time" class="font-bold text-cyan-300">00:00</span></div>
+                <div class="flex justify-between"><span>Akurasi Tembakan:</span><span id="end-accuracy" class="font-bold text-emerald-300">0%</span></div>
+            </div>
+            <button id="btn-play-again" class="btn-tactical rounded-lg px-8 py-3 text-base font-bold tracking-widest uppercase w-full">
+                MAIN LAGI (KOTA BARU)
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // 1. KONFIGURASI KESULITAN, ARSENAL SENJATA & WEB AUDIO API
+        // ============================================================
+        const DIFFICULTIES = {
+            mudah:  { windMax: 1.5, dropScale: 0.0012, speedMult: 0.75, swayMult: 0.6 },
+            normal: { windMax: 3.5, dropScale: 0.0022, speedMult: 1.0,  swayMult: 1.0 },
+            sulit:  { windMax: 6.0, dropScale: 0.0036, speedMult: 1.4,  swayMult: 1.5 }
+        };
+        let selectedDiff = 'normal';
+
+        const WEAPONS = [
+            {
+                id: 0, key: '1', name: 'Sniper Taktis .308', short: 'Sniper .308', cal: '.308 WIN',
+                type: 'hitscan', ammoMax: 5, reloadMs: 1150, damage: 100, splashRadius: 0,
+                windMult: 1.0, dropMult: 1.0, recoil: 0.028, speedLabel: 'INSTAN',
+                accent: '#00ff88', colorHex: 0x00ff88, tracerColor: 0xffff88, glow: 'rgba(0,255,136,0.45)',
+                maxZoomIdx: 3, desc: 'Ringan & presisi tinggi'
+            },
+            {
+                id: 1, key: '2', name: 'Anti-Materiel .50 BMG', short: '.50 BMG', cal: '12.7×99mm',
+                type: 'hitscan', ammoMax: 4, reloadMs: 1650, damage: 220, splashRadius: 4.5,
+                windMult: 0.55, dropMult: 0.55, recoil: 0.068, speedLabel: 'ULTRA',
+                accent: '#00ffaa', colorHex: 0x00ffaa, tracerColor: 0xffdd55, glow: 'rgba(0,255,170,0.45)',
+                maxZoomIdx: 3, desc: 'Penetrasi kendaraan/heli'
+            },
+            {
+                id: 2, key: '3', name: 'Railgun Elektromagnetik', short: 'Railgun EM', cal: '45 MJ PULSE',
+                type: 'hitscan', ammoMax: 3, reloadMs: 1800, damage: 320, splashRadius: 3.5,
+                windMult: 0.0, dropMult: 0.0, recoil: 0.042, speedLabel: 'MACH 7',
+                accent: '#00d4ff', colorHex: 0x00d4ff, tracerColor: 0x00ffff, glow: 'rgba(0,212,255,0.55)',
+                maxZoomIdx: 3, desc: 'Kebal angin & gravitasi'
+            },
+            {
+                id: 3, key: '4', name: 'Pelontar Granat 40mm', short: 'Granat 40mm', cal: '40mm HE',
+                type: 'projectile', projType: 'grenade', ammoMax: 6, reloadMs: 1500, damage: 180,
+                splashRadius: 18, projSpeed: 88, gravity: 24, windMult: 0.6, recoil: 0.045,
+                speedLabel: 'SEDANG', accent: '#ffbb00', colorHex: 0xffbb00, tracerColor: 0xffaa00,
+                glow: 'rgba(255,187,0,0.5)', maxZoomIdx: 1, desc: 'Parabola & ledakan area'
+            },
+            {
+                id: 4, key: '5', name: 'RPG / Bazooka Taktis', short: 'RPG Taktis', cal: '85mm HEAT',
+                type: 'projectile', projType: 'rpg', ammoMax: 2, reloadMs: 2000, damage: 420,
+                splashRadius: 34, projSpeed: 105, gravity: 4.5, windMult: 0.35, recoil: 0.085,
+                speedLabel: 'ROKET', accent: '#ff6600', colorHex: 0xff6600, tracerColor: 0xff5500,
+                glow: 'rgba(255,102,0,0.55)', maxZoomIdx: 1, desc: 'Ledakan luas penghancur'
+            },
+            {
+                id: 5, key: '6', name: 'Bazooka Nuklir (Tactical)', short: 'NUKE BAZOOKA', cal: 'W-54 MINI-NUKE',
+                type: 'projectile', projType: 'nuke', ammoMax: 1, reloadMs: 3600, damage: 9999,
+                splashRadius: 240, projSpeed: 68, gravity: 9.0, windMult: 0.15, recoil: 0.14,
+                speedLabel: 'HULU LEDAK', accent: '#ff2244', colorHex: 0xff2244, tracerColor: 0xff2200,
+                glow: 'rgba(255,34,68,0.7)', maxZoomIdx: 1, desc: 'Awan jamur & sapu kota'
+            }
+        ];
+
+        let currentWeaponIdx = 0;
+        let weaponAmmo = WEAPONS.map(w => w.ammoMax);
+
+        document.querySelectorAll('.btn-diff').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.btn-diff').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                selectedDiff = btn.dataset.diff;
+            });
+        });
+
+        let audioCtx = null;
+        function initAudio() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function playShotSound(weapon = WEAPONS[currentWeaponIdx]) {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+
+            if (weapon.id === 2) {
+                // Railgun: suara laser elektromagnetik tajam
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(2400, now);
+                osc.frequency.exponentialRampToValueAtTime(110, now + 0.35);
+                g.gain.setValueAtTime(0.32, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+                osc.connect(g); g.connect(audioCtx.destination);
+                osc.start(now); osc.stop(now + 0.39);
+                return;
+            }
+
+            if (weapon.id === 3) {
+                // Pelontar Granat 40mm: suara "THUMP" hollow
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(190, now);
+                osc.frequency.exponentialRampToValueAtTime(42, now + 0.22);
+                g.gain.setValueAtTime(0.6, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+                osc.connect(g); g.connect(audioCtx.destination);
+                osc.start(now); osc.stop(now + 0.25);
+                return;
+            }
+
+            if (weapon.id === 4 || weapon.id === 5) {
+                // RPG / Bazooka Nuklir: desisan roket whoosh berat
+                const duration = weapon.id === 5 ? 0.9 : 0.6;
+                const bufferSize = audioCtx.sampleRate * duration;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * (weapon.id === 5 ? 0.45 : 0.25)));
+                }
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(weapon.id === 5 ? 320 : 520, now);
+                filter.frequency.exponentialRampToValueAtTime(90, now + duration);
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(weapon.id === 5 ? 0.75 : 0.55, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                noise.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+                noise.start(now);
+                return;
+            }
+
+            // Sniper .308 atau .50 BMG
+            const heavy = weapon.id === 1;
+            const dur = heavy ? 0.85 : 0.55;
+            const bufferSize = audioCtx.sampleRate * dur;
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * (heavy ? 0.16 : 0.09)));
+            }
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buffer;
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(heavy ? 1600 : 2200, now);
+            filter.frequency.exponentialRampToValueAtTime(90, now + dur);
+            const gain = audioCtx.createGain();
+            gain.gain.setValueAtTime(heavy ? 0.85 : 0.65, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+            noise.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+            noise.start(now);
+
+            const osc = audioCtx.createOscillator();
+            const oGain = audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(heavy ? 95 : 135, now);
+            osc.frequency.exponentialRampToValueAtTime(22, now + (heavy ? 0.38 : 0.25));
+            oGain.gain.setValueAtTime(heavy ? 0.78 : 0.55, now);
+            oGain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.4 : 0.26));
+            osc.connect(oGain); oGain.connect(audioCtx.destination);
+            osc.start(now); osc.stop(now + 0.41);
+        }
+
+        function playExplosionSound(isNuke = false) {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const dur = isNuke ? 3.2 : 0.95;
+            const bufferSize = audioCtx.sampleRate * dur;
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * (isNuke ? 1.1 : 0.28)));
+            }
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buffer;
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(isNuke ? 750 : 1100, now);
+            filter.frequency.exponentialRampToValueAtTime(isNuke ? 38 : 65, now + dur);
+            const gain = audioCtx.createGain();
+            gain.gain.setValueAtTime(isNuke ? 1.0 : 0.65, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+            noise.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+            noise.start(now);
+
+            // Sub-bass nuke rumble
+            const osc = audioCtx.createOscillator();
+            const oGain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(isNuke ? 65 : 90, now);
+            osc.frequency.exponentialRampToValueAtTime(16, now + (isNuke ? 2.4 : 0.5));
+            oGain.gain.setValueAtTime(isNuke ? 0.95 : 0.5, now);
+            oGain.gain.exponentialRampToValueAtTime(0.001, now + (isNuke ? 2.5 : 0.55));
+            osc.connect(oGain); oGain.connect(audioCtx.destination);
+            osc.start(now); osc.stop(now + (isNuke ? 2.6 : 0.56));
+        }
+
+        function playHitSound(isHeadshot = false) {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            if (isHeadshot) {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(1100, now);
+                osc.frequency.setValueAtTime(1650, now + 0.06);
+                gain.gain.setValueAtTime(0.32, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            } else {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(480, now);
+                osc.frequency.exponentialRampToValueAtTime(190, now + 0.14);
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+            }
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.25);
+        }
+
+        function playReloadSound() {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(300, now);
+            osc.frequency.setValueAtTime(460, now + 0.16);
+            gain.gain.setValueAtTime(0.07, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.3);
+        }
+
+        // ============================================================
+        // 2. THREE.JS SETUP
+        // ============================================================
+        const canvas = document.getElementById('game-canvas');
+        const minimapCanvas = document.getElementById('minimap-canvas');
+        const mCtx = minimapCanvas.getContext('2d');
+
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setClearColor(0x060a0f, 1);
+
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x060a0f, 0.0022);
+
+        const BASE_FOV = 58;
+        const ZOOM_LEVELS = [1, 4, 8, 12];
+        let currentZoomIdx = 0;
+
+        const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 1200);
+        const SNIPER_POS = new THREE.Vector3(0, 62, 138);
+        camera.position.copy(SNIPER_POS);
+
+        const cityGroup = new THREE.Group();
+        const targetGroup = new THREE.Group();
+        const fxGroup = new THREE.Group();
+        scene.add(cityGroup, targetGroup, fxGroup);
+
+        // State Permainan
+        const state = {
+            playing: false,
+            score: 0,
+            headshots: 0,
+            shotsFired: 0,
+            shotsHit: 0,
+            ammo: 5,
+            maxAmmo: 5,
+            reloading: false,
+            stamina: 100,
+            holdingBreath: false,
+            wind: 0,
+            startTime: 0,
+            elapsedSeconds: 0,
+            yaw: 0,
+            pitch: -0.26,
+            recoilPitch: 0,
+            shakeIntensity: 0,
+            swayTime: 0,
+            lastMouseX: 0,
+            lastMouseY: 0,
+            pointerLocked: false,
+            targets: [],
+            tracers: [],
+            projectiles: [],
+            shockwaves: [],
+            nukeClouds: [],
+            particles: [],
+            mapData: { buildings: [], parks: [], roadsX: [], roadsZ: [], hasCanal: false, canalX: 0 }
+        };
+
+        // Helper membuat Edge Wireframe
+        function wireBox(w, h, d, color, opacity = 0.75) {
+            const g = new THREE.BoxGeometry(w, h, d);
+            const e = new THREE.EdgesGeometry(g);
+            g.dispose();
+            return new THREE.LineSegments(e, new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
+        }
+
+        function wireCyl(rt, rb, h, seg, color, opacity = 0.8) {
+            const g = new THREE.CylinderGeometry(rt, rb, h, seg);
+            const e = new THREE.EdgesGeometry(g);
+            g.dispose();
+            return new THREE.LineSegments(e, new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
+        }
+
+        function clearGroup(group) {
+            while (group.children.length > 0) {
+                const obj = group.children[0];
+                group.remove(obj);
+                obj.traverse(child => {
+                    if (child.geometry) child.geometry.dispose();
+                    if (child.material) {
+                        if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+                        else child.material.dispose();
+                    }
+                });
+            }
+        }
+
+        // ============================================================
+        // 3. PEMBUAT MODEL 3D WIREFRAME DETAIL (MENYERUPAI ASLINYA)
+        // ============================================================
+
+        // A. Orang Patroli (Anatomi manusia lengkap + senjata + animasi jalan)
+        function createHumanPatrolModel(targetIndex) {
+            const root = new THREE.Group();
+            const colorBody = 0xff3355;
+            const colorGear = 0xffaa00;
+
+            // Pinggul / Pelvis (pusat)
+            const pelvis = wireBox(0.95, 0.45, 0.55, colorBody, 0.95);
+            pelvis.position.y = 2.05;
+            root.add(pelvis);
+
+            // Dada / Rompi Taktis
+            const torso = wireBox(1.15, 1.35, 0.65, colorBody, 0.95);
+            torso.position.y = 2.95;
+            root.add(torso);
+
+            // Leher
+            const neck = wireCyl(0.18, 0.2, 0.28, 6, colorBody, 0.9);
+            neck.position.y = 3.76;
+            root.add(neck);
+
+            // Kepala + Helm Taktis
+            const headGroup = new THREE.Group();
+            headGroup.position.y = 4.18;
+            const head = new THREE.LineSegments(
+                new THREE.EdgesGeometry(new THREE.SphereGeometry(0.36, 7, 6)),
+                new THREE.LineBasicMaterial({ color: 0xff5577 })
+            );
+            const helmet = new THREE.LineSegments(
+                new THREE.EdgesGeometry(new THREE.CylinderGeometry(0.41, 0.43, 0.28, 8)),
+                new THREE.LineBasicMaterial({ color: colorGear })
+            );
+            helmet.position.y = 0.14;
+            headGroup.add(head, helmet);
+            root.add(headGroup);
+
+            // Lengan Kiri & Kanan
+            const leftArm = new THREE.Group();
+            leftArm.position.set(-0.75, 3.45, 0);
+            const lUpper = wireBox(0.3, 0.8, 0.3, colorBody);
+            lUpper.position.y = -0.35;
+            const lLower = wireBox(0.26, 0.75, 0.26, colorBody);
+            lLower.position.set(0, -1.02, 0.12);
+            leftArm.add(lUpper, lLower);
+            root.add(leftArm);
+
+            const rightArm = new THREE.Group();
+            rightArm.position.set(0.75, 3.45, 0);
+            const rUpper = wireBox(0.3, 0.8, 0.3, colorBody);
+            rUpper.position.y = -0.35;
+            const rLower = wireBox(0.26, 0.75, 0.26, colorBody);
+            rLower.position.set(0, -0.9, 0.35);
+            rLower.rotation.x = -Math.PI / 3;
+            // Senjata wireframe di tangan kanan
+            const rifle = wireBox(0.14, 0.22, 1.5, 0x00ffff, 1);
+            rifle.position.set(0, -0.85, 0.95);
+            rightArm.add(rUpper, rLower, rifle);
+            root.add(rightArm);
+
+            // Kaki Kiri & Kanan
+            const leftLeg = new THREE.Group();
+            leftLeg.position.set(-0.3, 1.9, 0);
+            const lThigh = wireBox(0.36, 0.95, 0.38, colorBody);
+            lThigh.position.y = -0.45;
+            const lShin = wireBox(0.3, 0.95, 0.32, colorBody);
+            lShin.position.y = -1.35;
+            leftLeg.add(lThigh, lShin);
+            root.add(leftLeg);
+
+            const rightLeg = new THREE.Group();
+            rightLeg.position.set(0.3, 1.9, 0);
+            const rThigh = wireBox(0.36, 0.95, 0.38, colorBody);
+            rThigh.position.y = -0.45;
+            const rShin = wireBox(0.3, 0.95, 0.32, colorBody);
+            rShin.position.y = -1.35;
+            rightLeg.add(rThigh, rShin);
+            root.add(rightLeg);
+
+            // Hitbox Terpisah: Kepala (Headshot) & Badan
+            const headHit = new THREE.Mesh(
+                new THREE.SphereGeometry(0.62, 8, 8),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            headHit.position.y = 4.22;
+            headHit.userData = { targetIndex, part: 'head' };
+            root.add(headHit);
+
+            const bodyHit = new THREE.Mesh(
+                new THREE.BoxGeometry(1.5, 2.9, 1.1),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            bodyHit.position.y = 2.2;
+            bodyHit.userData = { targetIndex, part: 'body' };
+            root.add(bodyHit);
+
+            return {
+                root,
+                hitMeshes: [headHit, bodyHit],
+                parts: { leftLeg, rightLeg, leftArm, headGroup }
+            };
+        }
+
+        // B. Kendaraan Taktis / SUV Lapis Baja (bodi, kaca, 4 roda berputar, rak atap)
+        function createVehicleModel(targetIndex) {
+            const root = new THREE.Group();
+            const color = 0xffaa00;
+
+            // Sasis bawah
+            const chassis = wireBox(3.4, 1.1, 7.2, color, 0.95);
+            chassis.position.y = 1.25;
+            root.add(chassis);
+
+            // Kabin atas / Kaca depan wireframe
+            const cabin = wireBox(3.0, 1.05, 4.0, 0x00d4ff, 0.9);
+            cabin.position.set(0, 2.28, -0.4);
+            root.add(cabin);
+
+            // Bemper depan & belakang
+            const bumperF = wireBox(3.5, 0.45, 0.45, 0xff3355, 0.9);
+            bumperF.position.set(0, 0.95, 3.7);
+            const bumperB = wireBox(3.5, 0.45, 0.4, 0xffaa00, 0.8);
+            bumperB.position.set(0, 0.95, -3.65);
+            root.add(bumperF, bumperB);
+
+            // Rak atap & antena komunikasi
+            const roofRack = wireBox(2.3, 0.25, 2.8, 0x00ff88, 0.85);
+            roofRack.position.set(0, 2.92, -0.5);
+            const antenna = new THREE.Line(
+                new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(1.1, 2.8, -1.8), new THREE.Vector3(1.1, 4.6, -1.8)]),
+                new THREE.LineBasicMaterial({ color: 0x00ffff })
+            );
+            root.add(roofRack, antenna);
+
+            // 4 Roda berputar
+            const wheels = [];
+            const wheelPositions = [
+                [-1.78, 0.72, 2.2], [1.78, 0.72, 2.2],
+                [-1.78, 0.72, -2.2], [1.78, 0.72, -2.2]
+            ];
+            wheelPositions.forEach(p => {
+                const w = wireCyl(0.72, 0.72, 0.52, 8, 0x00ff88, 0.95);
+                w.rotation.z = Math.PI / 2;
+                w.position.set(p[0], p[1], p[2]);
+                root.add(w);
+                wheels.push(w);
+            });
+
+            // Hitbox kendaraan
+            const hitMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(3.8, 2.9, 7.6),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            hitMesh.position.y = 1.6;
+            hitMesh.userData = { targetIndex, part: 'body' };
+            root.add(hitMesh);
+
+            return { root, hitMeshes: [hitMesh], parts: { wheels } };
+        }
+
+        // C. Helikopter Pengintai (fuselase, kokpit, ekor, rotor utama & belakang, skid)
+        function createHelicopterModel(targetIndex) {
+            const root = new THREE.Group();
+            const color = 0x00d4ff;
+
+            // Badan utama fuselase
+            const body = wireBox(2.4, 2.0, 5.2, color, 0.95);
+            root.add(body);
+
+            // Kokpit kaca depan
+            const cockpit = wireBox(2.0, 1.4, 1.8, 0xff3355, 0.95);
+            cockpit.position.set(0, -0.1, 3.2);
+            root.add(cockpit);
+
+            // Ekor panjang
+            const tail = wireBox(0.75, 0.75, 6.2, color, 0.9);
+            tail.position.set(0, 0.3, -5.6);
+            root.add(tail);
+
+            // Sirip ekor vertikal
+            const fin = wireBox(0.18, 2.2, 1.2, 0xffaa00, 0.9);
+            fin.position.set(0, 1.0, -8.5);
+            root.add(fin);
+
+            // Rotor Utama
+            const mainRotor = new THREE.Group();
+            mainRotor.position.set(0, 1.45, 0);
+            const mast = wireCyl(0.18, 0.22, 0.8, 6, 0x00ff88);
+            const blade1 = wireBox(11.5, 0.08, 0.45, 0x00ff88, 1);
+            const blade2 = wireBox(0.45, 0.08, 11.5, 0x00ff88, 1);
+            mainRotor.add(mast, blade1, blade2);
+            root.add(mainRotor);
+
+            // Rotor Belakang
+            const tailRotor = new THREE.Group();
+            tailRotor.position.set(0.38, 1.2, -8.6);
+            const tBlade1 = wireBox(0.08, 2.4, 0.2, 0xffaa00, 1);
+            const tBlade2 = wireBox(0.08, 0.2, 2.4, 0xffaa00, 1);
+            tailRotor.add(tBlade1, tBlade2);
+            root.add(tailRotor);
+
+            // Skid Pendaratan
+            const skidL = wireBox(0.22, 0.22, 5.8, 0x00ff88);
+            skidL.position.set(-1.3, -1.65, 0.2);
+            const skidR = wireBox(0.22, 0.22, 5.8, 0x00ff88);
+            skidR.position.set(1.3, -1.65, 0.2);
+            root.add(skidL, skidR);
+
+            // Hitbox helikopter
+            const hitMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(4.0, 3.2, 8.5),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            hitMesh.userData = { targetIndex, part: 'body' };
+            root.add(hitMesh);
+
+            return { root, hitMeshes: [hitMesh], parts: { mainRotor, tailRotor } };
+        }
+
+        // D. Menara Radar / Antena Komunikasi (struktur kisi baja berjenjang + parabola berputar)
+        function createRadarTowerModel(targetIndex) {
+            const root = new THREE.Group();
+            const color = 0x00ff88;
+
+            // 3 Tingkat rangka truss
+            const t1 = wireCyl(1.6, 2.4, 4.5, 4, color, 0.9);
+            t1.position.y = 2.25;
+            const t2 = wireCyl(1.0, 1.6, 4.5, 4, color, 0.9);
+            t2.position.y = 6.75;
+            const platform = wireBox(2.8, 0.35, 2.8, 0x00d4ff, 0.95);
+            platform.position.y = 9.1;
+            root.add(t1, t2, platform);
+
+            // Parabola Radar Berputar
+            const dishGroup = new THREE.Group();
+            dishGroup.position.y = 10.6;
+            const dish = new THREE.LineSegments(
+                new THREE.EdgesGeometry(new THREE.ConeGeometry(2.0, 1.2, 10, 1, true)),
+                new THREE.LineBasicMaterial({ color: 0xffaa00 })
+            );
+            dish.rotation.x = Math.PI / 2.2;
+            const beacon = new THREE.LineSegments(
+                new THREE.EdgesGeometry(new THREE.OctahedronGeometry(0.45, 0)),
+                new THREE.LineBasicMaterial({ color: 0xff3355 })
+            );
+            beacon.position.y = 1.6;
+            dishGroup.add(dish, beacon);
+            root.add(dishGroup);
+
+            // Hitbox menara radar
+            const hitMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(2.2, 2.5, 11.5, 8),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            hitMesh.position.y = 5.8;
+            hitMesh.userData = { targetIndex, part: 'body' };
+            root.add(hitMesh);
+
+            return { root, hitMeshes: [hitMesh], parts: { dishGroup, beacon } };
+        }
+
+        // ============================================================
+        // 4. GENERATOR KOTA 3D GAYA GOOGLE MAPS (URBAN LAYOUT)
+        // ============================================================
+        function generateCityAndTargets() {
+            clearGroup(cityGroup);
+            clearGroup(targetGroup);
+            clearGroup(fxGroup);
+            state.targets = [];
+            state.tracers = [];
+            state.projectiles = [];
+            state.shockwaves = [];
+            state.nukeClouds = [];
+            state.particles = [];
+
+            const diffCfg = DIFFICULTIES[selectedDiff];
+            state.wind = parseFloat(((Math.random() * diffCfg.windMax * 2) - diffCfg.windMax).toFixed(1));
+            updateWindHUD();
+
+            document.getElementById('minimap-sector').textContent = `SEKTOR-${String(Math.floor(Math.random() * 90 + 10))}`;
+
+            // Jaringan Jalan Raya Utama (Avenue Grid ala Google Maps)
+            const roadsX = [-90, -30, 30, 90];
+            const roadsZ = [60, 0, -60, -120];
+            const hasCanal = Math.random() > 0.35;
+            const canalX = hasCanal ? (Math.random() > 0.5 ? -60 : 60) : null;
+
+            state.mapData = { buildings: [], parks: [], roadsX, roadsZ, hasCanal, canalX };
+
+            // Grid dasar kota
+            const baseGrid = new THREE.GridHelper(340, 68, 0x005566, 0x0a1c28);
+            cityGroup.add(baseGrid);
+
+            // Render Garis Jalan Raya & Marka Putus-putus
+            roadsX.forEach(rx => {
+                const road = wireBox(10, 0.08, 280, 0x00d4ff, 0.35);
+                road.position.set(rx, 0.04, -30);
+                cityGroup.add(road);
+            });
+            roadsZ.forEach(rz => {
+                const road = wireBox(260, 0.08, 10, 0x00d4ff, 0.35);
+                road.position.set(0, 0.04, rz);
+                cityGroup.add(road);
+            });
+
+            // Sungai / Kanal Wireframe Opsional
+            if (hasCanal) {
+                const canal = wireBox(16, 0.12, 280, 0x0088ff, 0.6);
+                canal.position.set(canalX, 0.06, -30);
+                cityGroup.add(canal);
+            }
+
+            // Generate Blok Kota di antara jalan
+            const blockCentersX = [-120, -60, 0, 60, 120];
+            const blockCentersZ = [30, -30, -90, -150];
+            const roofCandidates = [];
+
+            blockCentersX.forEach(bx => {
+                blockCentersZ.forEach(bz => {
+                    if (hasCanal && bx === canalX) return; // Area kanal dikosongkan
+
+                    const distFromCenter = Math.hypot(bx, bz + 30);
+                    const roll = Math.random();
+
+                    // Zona Taman Kota / Alun-alun
+                    if (roll < 0.18 && distFromCenter > 25) {
+                        const park = wireBox(42, 0.25, 42, 0x00ff88, 0.45);
+                        park.position.set(bx, 0.12, bz);
+                        cityGroup.add(park);
+                        state.mapData.parks.push({ x: bx, z: bz, w: 42, d: 42 });
+
+                        // Pohon wireframe sederhana di taman
+                        for (let t = 0; t < 4; t++) {
+                            const tx = bx + (Math.random() - 0.5) * 28;
+                            const tz = bz + (Math.random() - 0.5) * 28;
+                            const trunk = wireCyl(0.35, 0.45, 2.5, 5, 0x00aa66, 0.7);
+                            trunk.position.set(tx, 1.25, tz);
+                            const leaves = new THREE.LineSegments(
+                                new THREE.EdgesGeometry(new THREE.ConeGeometry(2.2, 4.5, 6)),
+                                new THREE.LineBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.75 })
+                            );
+                            leaves.position.set(tx, 4.5, tz);
+                            cityGroup.add(trunk, leaves);
+                        }
+                        return;
+                    }
+
+                    // Zona Gedung (Downtown Pencakar Langit / Perkantoran)
+                    const countInBlock = distFromCenter < 70 ? 2 : 3;
+                    for (let i = 0; i < countInBlock; i++) {
+                        const offsetX = countInBlock === 2 ? (i === 0 ? -10 : 10) : (i - 1) * 14;
+                        const offsetZ = (Math.random() - 0.5) * 14;
+                        const x = bx + offsetX;
+                        const z = bz + offsetZ;
+                        const w = 13 + Math.random() * 8;
+                        const d = 13 + Math.random() * 8;
+                        // Downtown lebih tinggi
+                        const isDowntown = distFromCenter < 75;
+                        const h = isDowntown ? (26 + Math.random() * 34) : (10 + Math.random() * 20);
+
+                        const bColor = isDowntown ? 0x00d4ff : 0x1688a8;
+                        const bMesh = wireBox(w, h, d, bColor, 0.52);
+                        bMesh.position.set(x, h / 2, z);
+                        cityGroup.add(bMesh);
+
+                        // Arsitektur setback / bertingkat di atap
+                        if (isDowntown && Math.random() > 0.35) {
+                            const h2 = 6 + Math.random() * 10;
+                            const topTier = wireBox(w * 0.65, h2, d * 0.65, 0x00ff88, 0.48);
+                            topTier.position.set(x, h + h2 / 2, z);
+                            cityGroup.add(topTier);
+                            roofCandidates.push({ x, z, y: h + h2, w: w * 0.65, d: d * 0.65 });
+                        } else {
+                            roofCandidates.push({ x, z, y: h, w, d });
+                        }
+
+                        state.mapData.buildings.push({ x, z, w, d, h });
+                    }
+                });
+            });
+
+            // --------------------------------------------------------
+            // Spawn Target 3D Detail
+            // --------------------------------------------------------
+            const shuffledRoofs = [...roofCandidates].sort(() => Math.random() - 0.5);
+
+            // 1. Menara Radar (2 unit di atap gedung tinggi)
+            for (let i = 0; i < 2 && i < shuffledRoofs.length; i++) {
+                const r = shuffledRoofs[i];
+                const idx = state.targets.length;
+                const model = createRadarTowerModel(idx);
+                model.root.position.set(r.x, r.y, r.z);
+                targetGroup.add(model.root);
+                state.targets.push({
+                    type: 'radar',
+                    alive: true,
+                    points: 300,
+                    root: model.root,
+                    hitMeshes: model.hitMeshes,
+                    parts: model.parts
+                });
+            }
+
+            // 2. Orang Berpatroli (5 unit di sepanjang jalan/trotoar kota)
+            for (let i = 0; i < 5; i++) {
+                const idx = state.targets.length;
+                const model = createHumanPatrolModel(idx);
+                const axis = i % 2 === 0 ? 'x' : 'z';
+                const fixedCoord = axis === 'x'
+                    ? roadsZ[i % roadsZ.length]
+                    : roadsX[i % roadsX.length];
+                const patrolPos = (Math.random() - 0.5) * 90;
+                const px = axis === 'x' ? patrolPos : fixedCoord + 3.2;
+                const pz = axis === 'x' ? fixedCoord + 3.2 : patrolPos;
+                model.root.position.set(px, 0, pz);
+                targetGroup.add(model.root);
+
+                state.targets.push({
+                    type: 'human',
+                    alive: true,
+                    points: 150,
+                    root: model.root,
+                    hitMeshes: model.hitMeshes,
+                    parts: model.parts,
+                    axis,
+                    dir: Math.random() > 0.5 ? 1 : -1,
+                    speed: (4.5 + Math.random() * 2.5) * diffCfg.speedMult,
+                    walkPhase: Math.random() * Math.PI * 2,
+                    minBound: -100,
+                    maxBound: 100
+                });
+            }
+
+            // 3. Kendaraan Taktis / SUV (3 unit melaju di jalan raya)
+            for (let i = 0; i < 3; i++) {
+                const idx = state.targets.length;
+                const model = createVehicleModel(idx);
+                const axis = i % 2 === 0 ? 'x' : 'z';
+                const roadCoord = axis === 'x' ? roadsZ[i % roadsZ.length] : roadsX[i % roadsX.length];
+                const startP = (Math.random() - 0.5) * 140;
+                const vx = axis === 'x' ? startP : roadCoord;
+                const vz = axis === 'x' ? roadCoord : startP;
+                model.root.position.set(vx, 0, vz);
+                if (axis === 'x') model.root.rotation.y = Math.PI / 2;
+                targetGroup.add(model.root);
+
+                state.targets.push({
+                    type: 'vehicle',
+                    alive: true,
+                    points: 250,
+                    root: model.root,
+                    hitMeshes: model.hitMeshes,
+                    parts: model.parts,
+                    axis,
+                    dir: Math.random() > 0.5 ? 1 : -1,
+                    speed: (14 + Math.random() * 8) * diffCfg.speedMult
+                });
+            }
+
+            // 4. Helikopter Pengintai (2 unit terbang memutari kota)
+            for (let i = 0; i < 2; i++) {
+                const idx = state.targets.length;
+                const model = createHelicopterModel(idx);
+                const center = new THREE.Vector3((i === 0 ? -35 : 35), 48 + i * 14, -40 - i * 35);
+                targetGroup.add(model.root);
+
+                state.targets.push({
+                    type: 'heli',
+                    alive: true,
+                    points: 450,
+                    root: model.root,
+                    hitMeshes: model.hitMeshes,
+                    parts: model.parts,
+                    center,
+                    radius: 42 + i * 12,
+                    angle: Math.random() * Math.PI * 2,
+                    speed: (0.45 + i * 0.15) * diffCfg.speedMult
+                });
+            }
+
+            updateTargetCountsHUD();
+        }
+
+        // Fungsi Reset Target & Bersihkan Efek Ledakan / Awan Jamur Nuklir
+        function resetTargetsOnly() {
+            clearGroup(targetGroup);
+            clearGroup(fxGroup);
+            state.targets = [];
+            state.tracers = [];
+            state.projectiles = [];
+            state.shockwaves = [];
+            state.nukeClouds = [];
+            state.particles = [];
+            weaponAmmo = WEAPONS.map(w => w.ammoMax);
+            updateWeaponHUD();
+
+            // Re-spawn di kota yang sama menggunakan state.mapData
+            const diffCfg = DIFFICULTIES[selectedDiff];
+            const roofCandidates = state.mapData.buildings.map(b => ({ x: b.x, z: b.z, y: b.h, w: b.w, d: b.d }));
+            const shuffledRoofs = [...roofCandidates].sort(() => Math.random() - 0.5);
+            const roadsX = state.mapData.roadsX;
+            const roadsZ = state.mapData.roadsZ;
+
+            for (let i = 0; i < 2 && i < shuffledRoofs.length; i++) {
+                const r = shuffledRoofs[i];
+                const idx = state.targets.length;
+                const model = createRadarTowerModel(idx);
+                model.root.position.set(r.x, r.y, r.z);
+                targetGroup.add(model.root);
+                state.targets.push({
+                    type: 'radar', alive: true, points: 300,
+                    root: model.root, hitMeshes: model.hitMeshes, parts: model.parts
+                });
+            }
+            for (let i = 0; i < 5; i++) {
+                const idx = state.targets.length;
+                const model = createHumanPatrolModel(idx);
+                const axis = i % 2 === 0 ? 'x' : 'z';
+                const fixedCoord = axis === 'x' ? roadsZ[i % roadsZ.length] : roadsX[i % roadsX.length];
+                const patrolPos = (Math.random() - 0.5) * 90;
+                model.root.position.set(axis === 'x' ? patrolPos : fixedCoord + 3.2, 0, axis === 'x' ? fixedCoord + 3.2 : patrolPos);
+                targetGroup.add(model.root);
+                state.targets.push({
+                    type: 'human', alive: true, points: 150,
+                    root: model.root, hitMeshes: model.hitMeshes, parts: model.parts,
+                    axis, dir: Math.random() > 0.5 ? 1 : -1,
+                    speed: (4.5 + Math.random() * 2.5) * diffCfg.speedMult,
+                    walkPhase: Math.random() * Math.PI * 2
+                });
+            }
+            for (let i = 0; i < 3; i++) {
+                const idx = state.targets.length;
+                const model = createVehicleModel(idx);
+                const axis = i % 2 === 0 ? 'x' : 'z';
+                const roadCoord = axis === 'x' ? roadsZ[i % roadsZ.length] : roadsX[i % roadsX.length];
+                const startP = (Math.random() - 0.5) * 140;
+                model.root.position.set(axis === 'x' ? startP : roadCoord, 0, axis === 'x' ? roadCoord : startP);
+                if (axis === 'x') model.root.rotation.y = Math.PI / 2;
+                targetGroup.add(model.root);
+                state.targets.push({
+                    type: 'vehicle', alive: true, points: 250,
+                    root: model.root, hitMeshes: model.hitMeshes, parts: model.parts,
+                    axis, dir: Math.random() > 0.5 ? 1 : -1,
+                    speed: (14 + Math.random() * 8) * diffCfg.speedMult
+                });
+            }
+            for (let i = 0; i < 2; i++) {
+                const idx = state.targets.length;
+                const model = createHelicopterModel(idx);
+                const center = new THREE.Vector3((i === 0 ? -35 : 35), 48 + i * 14, -40 - i * 35);
+                targetGroup.add(model.root);
+                state.targets.push({
+                    type: 'heli', alive: true, points: 450,
+                    root: model.root, hitMeshes: model.hitMeshes, parts: model.parts,
+                    center, radius: 42 + i * 12, angle: Math.random() * Math.PI * 2,
+                    speed: (0.45 + i * 0.15) * diffCfg.speedMult
+                });
+            }
+            updateTargetCountsHUD();
+            showToast('TARGET DI-RESET', 'Semua efek ledakan dibersihkan', 'text-amber-300');
+        }
+
+        // ============================================================
+        // 5. EFEK LEDAKAN, GELOMBANG KEJUT & AWAN JAMUR NUKLIR 3D
+        // ============================================================
+        function spawnExplosion(pos, colorHex = 0xffaa00, count = 16, power = 1) {
+            for (let i = 0; i < count; i++) {
+                const size = 0.55 * power;
+                const pMesh = wireBox(size, size, size, colorHex, 1);
+                pMesh.position.copy(pos);
+                fxGroup.add(pMesh);
+                const vel = new THREE.Vector3(
+                    (Math.random() - 0.5) * 28 * power,
+                    (4 + Math.random() * 18) * power,
+                    (Math.random() - 0.5) * 28 * power
+                );
+                state.particles.push({ mesh: pMesh, vel, life: 1.0 + Math.random() * 0.5 });
+            }
+        }
+
+        function spawnShockwave(pos, maxRadius, colorHex = 0xff6600, speed = 70) {
+            const sphereGeo = new THREE.SphereGeometry(1, 14, 10);
+            const edges = new THREE.EdgesGeometry(sphereGeo);
+            sphereGeo.dispose();
+            const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 });
+            const wave = new THREE.LineSegments(edges, mat);
+            wave.position.copy(pos);
+            fxGroup.add(wave);
+            state.shockwaves.push({ mesh: wave, radius: 1, maxRadius, speed });
+        }
+
+        function spawnNukeMushroomCloud(pos) {
+            const group = new THREE.Group();
+            group.position.set(pos.x, 0, pos.z);
+
+            // Batang awan jamur (Stem)
+            const stem = wireCyl(10, 18, 55, 10, 0xffaa00, 0.95);
+            stem.position.y = 27.5;
+            group.add(stem);
+
+            // Cincin debu tengah (Mid ring)
+            const midRing = new THREE.LineSegments(
+                new THREE.EdgesGeometry(new THREE.TorusGeometry(24, 4.5, 6, 14)),
+                new THREE.LineBasicMaterial({ color: 0xff6600, transparent: true, opacity: 0.95 })
+            );
+            midRing.rotation.x = Math.PI / 2;
+            midRing.position.y = 32;
+            group.add(midRing);
+
+            // Topi awan jamur raksasa (Cap)
+            const cap = new THREE.LineSegments(
+                new THREE.EdgesGeometry(new THREE.SphereGeometry(36, 12, 8)),
+                new THREE.LineBasicMaterial({ color: 0xff2244, transparent: true, opacity: 1.0 })
+            );
+            cap.scale.set(1.35, 0.58, 1.35);
+            cap.position.y = 66;
+            group.add(cap);
+
+            // Lapisan dalam topi kuning menyala
+            const capInner = new THREE.LineSegments(
+                new THREE.EdgesGeometry(new THREE.SphereGeometry(22, 10, 7)),
+                new THREE.LineBasicMaterial({ color: 0xffff55, transparent: true, opacity: 0.95 })
+            );
+            capInner.scale.set(1.2, 0.5, 1.2);
+            capInner.position.y = 64;
+            group.add(capInner);
+
+            group.scale.set(0.1, 0.1, 0.1);
+            fxGroup.add(group);
+            state.nukeClouds.push({ group, life: 6.5, maxLife: 6.5, grow: 0.1 });
+
+            // Kilatan putih menyilaukan
+            const flash = document.getElementById('nuke-flash');
+            flash.style.opacity = '0.96';
+            setTimeout(() => { flash.style.opacity = '0.5'; }, 120);
+            setTimeout(() => { flash.style.opacity = '0'; }, 900);
+
+            // Camera shake ekstrem
+            state.shakeIntensity = 1.65;
+        }
+
+        function createProjectileMesh(projType) {
+            const g = new THREE.Group();
+            if (projType === 'grenade') {
+                const body = wireCyl(0.35, 0.35, 1.0, 8, 0xffbb00, 1);
+                body.rotation.x = Math.PI / 2;
+                g.add(body);
+            } else if (projType === 'rpg') {
+                const body = wireCyl(0.28, 0.28, 2.8, 8, 0xff6600, 1);
+                body.rotation.x = Math.PI / 2;
+                const head = new THREE.LineSegments(
+                    new THREE.EdgesGeometry(new THREE.ConeGeometry(0.42, 0.9, 6)),
+                    new THREE.LineBasicMaterial({ color: 0xffff00 })
+                );
+                head.rotation.x = Math.PI / 2;
+                head.position.z = 1.8;
+                g.add(body, head);
+            } else if (projType === 'nuke') {
+                // Hulu ledak nuklir raksasa
+                const body = wireCyl(0.85, 0.85, 3.8, 10, 0xff2244, 1);
+                body.rotation.x = Math.PI / 2;
+                const nose = new THREE.LineSegments(
+                    new THREE.EdgesGeometry(new THREE.SphereGeometry(0.88, 8, 6)),
+                    new THREE.LineBasicMaterial({ color: 0xffff33 })
+                );
+                nose.position.z = 1.9;
+                const fin = wireBox(2.4, 0.12, 1.2, 0xff8800, 1);
+                fin.position.z = -1.7;
+                g.add(body, nose, fin);
+            }
+            return g;
+        }
+
+        function applySplashDamage(center, radius, weapon, directTargetIdx = -1, directPart = 'body') {
+            let killedAny = 0;
+            let gotHeadshot = false;
+            state.targets.forEach((t, idx) => {
+                if (!t.alive) return;
+                const dist = t.root.position.distanceTo(center);
+                if (idx === directTargetIdx || (radius > 0 && dist <= radius)) {
+                    t.alive = false;
+                    killedAny++;
+                    const isHead = (idx === directTargetIdx && t.type === 'human' && directPart === 'head');
+                    if (isHead) { gotHeadshot = true; state.headshots++; }
+                    const pts = isHead ? Math.round(t.points * 2.5) : t.points;
+                    state.score += pts;
+                    state.shotsHit++;
+                    spawnExplosion(t.root.position.clone().add(new THREE.Vector3(0, 2, 0)), isHead ? 0xffaa00 : weapon.colorHex, weapon.id === 5 ? 24 : 14, weapon.id >= 4 ? 1.5 : 1);
+                    targetGroup.remove(t.root);
+                }
+            });
+
+            if (killedAny > 0) {
+                playHitSound(gotHeadshot);
+                triggerHitMarker(gotHeadshot);
+                document.getElementById('hud-score').textContent = String(state.score).padStart(4, '0');
+                document.getElementById('hud-headshots').textContent = state.headshots;
+                if (weapon.id === 5) {
+                    showToast('LEDAKAN NUKLIR TAKTIS!', `${killedAny} TARGET MUSNAH`, 'text-rose-400');
+                } else if (killedAny > 1) {
+                    showToast(`MULTI-KILL x${killedAny}!`, `${weapon.short}`, 'text-amber-300');
+                } else {
+                    showToast(gotHeadshot ? 'HEADSHOT PRESISI!' : 'TARGET HANCUR!', weapon.short, gotHeadshot ? 'text-amber-300' : 'text-rose-400');
+                }
+                updateTargetCountsHUD();
+            }
+        }
+
+        function detonateProjectile(pos, weapon) {
+            const isNuke = weapon.id === 5;
+            playExplosionSound(isNuke);
+            if (isNuke) {
+                spawnNukeMushroomCloud(pos);
+                spawnShockwave(pos, weapon.splashRadius, 0xff4400, 165);
+                spawnShockwave(pos, weapon.splashRadius * 0.65, 0xffff33, 120);
+                spawnExplosion(pos, 0xff6600, 40, 2.8);
+            } else {
+                const power = weapon.id === 4 ? 1.7 : 1.15;
+                spawnShockwave(pos, weapon.splashRadius, weapon.colorHex, weapon.id === 4 ? 85 : 55);
+                spawnExplosion(pos, weapon.colorHex, weapon.id === 4 ? 26 : 18, power);
+                state.shakeIntensity = Math.max(state.shakeIntensity, weapon.id === 4 ? 0.55 : 0.28);
+            }
+            applySplashDamage(pos, weapon.splashRadius, weapon);
+        }
+
+        // ============================================================
+        // 6. MINIMAP RADAR 2D (GAYA GOOGLE MAPS)
+        // ============================================================
+        function renderMinimap() {
+            const w = minimapCanvas.width;
+            const h = minimapCanvas.height;
+            mCtx.clearRect(0, 0, w, h);
+
+            // Mapping koordinat dunia (-140..140 X, -170..145 Z) ke kanvas 160x160
+            const toX = x => ((x + 145) / 290) * w;
+            const toY = z => ((z + 170) / 320) * h;
+
+            // Background gelap radar
+            mCtx.fillStyle = '#04090f';
+            mCtx.fillRect(0, 0, w, h);
+
+            // Kanal / Sungai
+            if (state.mapData.hasCanal) {
+                mCtx.fillStyle = 'rgba(0, 136, 255, 0.35)';
+                mCtx.fillRect(toX(state.mapData.canalX - 8), 0, 10, h);
+            }
+
+            // Jalan Raya
+            mCtx.strokeStyle = 'rgba(0, 212, 255, 0.28)';
+            mCtx.lineWidth = 3;
+            state.mapData.roadsX.forEach(rx => {
+                mCtx.beginPath();
+                mCtx.moveTo(toX(rx), 0);
+                mCtx.lineTo(toX(rx), h);
+                mCtx.stroke();
+            });
+            state.mapData.roadsZ.forEach(rz => {
+                mCtx.beginPath();
+                mCtx.moveTo(0, toY(rz));
+                mCtx.lineTo(w, toY(rz));
+                mCtx.stroke();
+            });
+
+            // Taman
+            mCtx.fillStyle = 'rgba(0, 255, 136, 0.22)';
+            state.mapData.parks.forEach(p => {
+                mCtx.fillRect(toX(p.x - p.w / 2), toY(p.z - p.d / 2), (p.w / 290) * w, (p.d / 320) * h);
+            });
+
+            // Blok Bangunan
+            mCtx.fillStyle = 'rgba(0, 180, 220, 0.28)';
+            mCtx.strokeStyle = 'rgba(0, 212, 255, 0.5)';
+            mCtx.lineWidth = 0.6;
+            state.mapData.buildings.forEach(b => {
+                const bx = toX(b.x - b.w / 2);
+                const bz = toY(b.z - b.d / 2);
+                const bw = (b.w / 290) * w;
+                const bd = (b.d / 320) * h;
+                mCtx.fillRect(bx, bz, bw, bd);
+                mCtx.strokeRect(bx, bz, bw, bd);
+            });
+
+            // Titik Target Aktif
+            state.targets.forEach(t => {
+                if (!t.alive) return;
+                const tx = toX(t.root.position.x);
+                const ty = toY(t.root.position.z);
+                mCtx.fillStyle =
+                    t.type === 'human' ? '#ff3355' :
+                    t.type === 'vehicle' ? '#ffaa00' :
+                    t.type === 'heli' ? '#00d4ff' : '#00ff88';
+                mCtx.beginPath();
+                mCtx.arc(tx, ty, t.type === 'heli' ? 3.2 : 2.5, 0, Math.PI * 2);
+                mCtx.fill();
+            });
+
+            // Posisi & Arah Pandang Sniper
+            const sx = toX(SNIPER_POS.x);
+            const sy = toY(SNIPER_POS.z);
+            mCtx.fillStyle = '#ffffff';
+            mCtx.beginPath();
+            mCtx.arc(sx, sy, 3.2, 0, Math.PI * 2);
+            mCtx.fill();
+
+            // Kerucut FOV Sniper
+            const dirAngle = -state.yaw - Math.PI / 2;
+            mCtx.fillStyle = 'rgba(0, 255, 136, 0.12)';
+            mCtx.beginPath();
+            mCtx.moveTo(sx, sy);
+            mCtx.arc(sx, sy, 38, dirAngle - 0.35, dirAngle + 0.35);
+            mCtx.closePath();
+            mCtx.fill();
+        }
+
+        // ============================================================
+        // 7. HUD, TEMBAKAN, BALISTIK & RELOAD
+        // ============================================================
+        function updateTargetCountsHUD() {
+            let h = 0, v = 0, he = 0, r = 0;
+            state.targets.forEach(t => {
+                if (!t.alive) return;
+                if (t.type === 'human') h++;
+                else if (t.type === 'vehicle') v++;
+                else if (t.type === 'heli') he++;
+                else if (t.type === 'radar') r++;
+            });
+            const elHuman = document.getElementById('count-human');
+            const elVehicle = document.getElementById('count-vehicle');
+            const elHeli = document.getElementById('count-heli');
+            const elRadar = document.getElementById('count-radar');
+            if (elHuman) elHuman.textContent = h;
+            if (elVehicle) elVehicle.textContent = v;
+            if (elHeli) elHeli.textContent = he;
+            if (elRadar) elRadar.textContent = r;
+            const total = h + v + he + r;
+            document.getElementById('hud-remaining').textContent = total;
+            if (state.playing && total === 0) endMission();
+        }
+
+        function updateWindHUD() {
+            const absWind = Math.abs(state.wind).toFixed(1);
+            const arrow = state.wind > 0.1 ? '→' : (state.wind < -0.1 ? '←' : '•');
+            document.getElementById('hud-wind-val').textContent = `${absWind} m/s`;
+            document.getElementById('hud-wind-arrow').textContent = arrow;
+            document.getElementById('scope-wind-svg').textContent = `ANGIN: ${arrow} ${absWind}`;
+        }
+
+        let toastTimer = null;
+        function showToast(title, sub = '', colorClass = 'text-emerald-300') {
+            const toast = document.getElementById('center-toast');
+            document.getElementById('toast-title').textContent = title;
+            document.getElementById('toast-title').className = `text-xl md:text-2xl font-bold tracking-widest glow-text ${colorClass}`;
+            document.getElementById('toast-sub').textContent = sub;
+            toast.classList.remove('opacity-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.add('opacity-0'), 1400);
+        }
+
+        function triggerHitMarker(isHeadshot) {
+            const hm = document.getElementById('hit-marker');
+            hm.querySelectorAll('line').forEach(l => l.setAttribute('stroke', isHeadshot ? '#ffaa00' : '#ff3355'));
+            hm.style.opacity = '1';
+            hm.style.transform = 'scale(1)';
+            setTimeout(() => {
+                hm.style.opacity = '0';
+                hm.style.transform = 'scale(1.5)';
+            }, 150);
+        }
+
+        function setZoom(idx) {
+            const maxIdx = WEAPONS[currentWeaponIdx].maxZoomIdx;
+            if (idx > maxIdx) idx = 0;
+            if (idx < 0) idx = maxIdx;
+            currentZoomIdx = idx;
+            const z = ZOOM_LEVELS[currentZoomIdx];
+            camera.fov = BASE_FOV / z;
+            camera.updateProjectionMatrix();
+            const elZoom = document.getElementById('hud-zoom');
+            if (elZoom) elZoom.textContent = `${z}x`;
+            const scope = document.getElementById('scope-overlay');
+            const hip = document.getElementById('hip-reticle');
+            if (z > 1) { scope.classList.add('active'); hip.classList.add('hidden'); }
+            else { scope.classList.remove('active'); hip.classList.add('hidden'); }
+        }
+
+        // Bangun UI Panel Arsenal Senjata (1-6)
+        function buildArsenalUI() {
+            const bar = document.getElementById('arsenal-bar');
+            bar.innerHTML = '';
+            WEAPONS.forEach((w, idx) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `weapon-card rounded px-2 py-1 text-left min-w-[78px] ${idx === currentWeaponIdx ? 'active' : ''}`;
+                btn.style.setProperty('--accent-glow', w.glow);
+                btn.style.borderColor = idx === currentWeaponIdx ? w.accent : 'rgba(255,255,255,0.16)';
+                btn.innerHTML = `
+                    <div class="text-[9px] font-bold" style="color:${w.accent}">[${w.key}] ${w.short}</div>
+                    <div class="text-[8px] text-slate-300">${w.speedLabel}</div>
+                `;
+                btn.addEventListener('click', e => {
+                    e.stopPropagation();
+                    selectWeapon(idx);
+                });
+                bar.appendChild(btn);
+            });
+        }
+
+        function updateWeaponHUD() {
+            const w = WEAPONS[currentWeaponIdx];
+            state.ammo = weaponAmmo[currentWeaponIdx];
+            state.maxAmmo = w.ammoMax;
+            document.getElementById('hud-weapon-name').textContent = w.name.toUpperCase();
+            document.getElementById('hud-weapon-name').style.color = w.accent;
+            document.getElementById('hud-weapon-cal').textContent = w.cal;
+            document.getElementById('hud-ammo').textContent = state.ammo;
+            document.getElementById('hud-ammo-max').textContent = state.maxAmmo;
+            document.getElementById('hud-weapon-stats').textContent = `DMG: ${w.damage >= 9999 ? '∞' : w.damage} | RAD: ${w.splashRadius}m`;
+            document.getElementById('scope-weapon-svg').textContent = w.name.toUpperCase();
+            document.getElementById('scope-weapon-svg').setAttribute('fill', w.accent);
+
+            // Warna aksen scope & panel amunisi dinamis
+            ['scope-ring-outer', 'scope-line-h', 'scope-line-v', 'scope-ticks-h', 'scope-ticks-v'].forEach(id => {
+                document.getElementById(id).setAttribute('stroke', w.accent);
+            });
+            document.getElementById('scope-dot').setAttribute('fill', w.id === 5 ? '#ffff00' : '#ff3355');
+            document.getElementById('ammo-panel').style.borderColor = w.accent;
+            buildArsenalUI();
+        }
+
+        function selectWeapon(idx) {
+            if (idx < 0 || idx >= WEAPONS.length) return;
+            currentWeaponIdx = idx;
+            state.reloading = false;
+            if (currentZoomIdx > WEAPONS[idx].maxZoomIdx) setZoom(WEAPONS[idx].maxZoomIdx);
+            updateWeaponHUD();
+            showToast(WEAPONS[idx].name.toUpperCase(), WEAPONS[idx].desc, 'text-white');
+        }
+
+        const raycaster = new THREE.Raycaster();
+
+        function reloadWeapon() {
+            const w = WEAPONS[currentWeaponIdx];
+            if (state.reloading || weaponAmmo[currentWeaponIdx] === w.ammoMax) return;
+            const targetIdx = currentWeaponIdx;
+            state.reloading = true;
+            playReloadSound();
+            showToast(`MENGISI ${w.short.toUpperCase()}...`, `${(w.reloadMs / 1000).toFixed(1)} Detik`, 'text-amber-300');
+            setTimeout(() => {
+                weaponAmmo[targetIdx] = WEAPONS[targetIdx].ammoMax;
+                if (currentWeaponIdx === targetIdx) {
+                    state.ammo = weaponAmmo[targetIdx];
+                    document.getElementById('hud-ammo').textContent = state.ammo;
+                }
+                state.reloading = false;
+            }, w.reloadMs);
+        }
+
+        function fireShot() {
+            if (!state.playing || state.reloading) return;
+            const w = WEAPONS[currentWeaponIdx];
+            if (weaponAmmo[currentWeaponIdx] <= 0) { reloadWeapon(); return; }
+
+            initAudio();
+            playShotSound(w);
+            weaponAmmo[currentWeaponIdx]--;
+            state.ammo = weaponAmmo[currentWeaponIdx];
+            state.shotsFired++;
+            document.getElementById('hud-ammo').textContent = state.ammo;
+            state.recoilPitch += w.recoil / Math.sqrt(ZOOM_LEVELS[currentZoomIdx]);
+
+            const diffCfg = DIFFICULTIES[selectedDiff];
+            const dir = new THREE.Vector3();
+            camera.getWorldDirection(dir);
+
+            // Proyektil Fisik 3D (Granat 40mm, RPG, Bazooka Nuklir)
+            if (w.type === 'projectile') {
+                const startPos = camera.position.clone().add(dir.clone().multiplyScalar(2.6));
+                const projMesh = createProjectileMesh(w.projType);
+                projMesh.position.copy(startPos);
+                projMesh.lookAt(startPos.clone().add(dir));
+                fxGroup.add(projMesh);
+
+                const vel = dir.clone().multiplyScalar(w.projSpeed);
+                state.projectiles.push({
+                    mesh: projMesh,
+                    vel,
+                    weapon: w,
+                    life: 8.0
+                });
+
+                if (weaponAmmo[currentWeaponIdx] === 0) reloadWeapon();
+                return;
+            }
+
+            // Senjata Hitscan (Sniper .308, .50 BMG, Railgun EM)
+            dir.x += state.wind * 0.0022 * w.windMult;
+            dir.y -= diffCfg.dropScale * w.dropMult;
+            dir.normalize();
+
+            raycaster.set(camera.position, dir);
+            const activeMeshes = [];
+            state.targets.forEach(t => { if (t.alive) activeMeshes.push(...t.hitMeshes); });
+
+            const hits = raycaster.intersectObjects(activeMeshes, false);
+            const endPoint = camera.position.clone().add(dir.clone().multiplyScalar(320));
+
+            if (hits.length > 0) {
+                endPoint.copy(hits[0].point);
+                const { targetIndex, part } = hits[0].object.userData;
+                if (w.splashRadius > 0) {
+                    spawnShockwave(hits[0].point, w.splashRadius, w.colorHex, 38);
+                }
+                applySplashDamage(hits[0].point, w.splashRadius, w, targetIndex, part);
+            }
+
+            // Tracer / Berkas Laser Railgun
+            const tracerGeo = new THREE.BufferGeometry().setFromPoints([
+                camera.position.clone().add(new THREE.Vector3(0, -0.35, 0)),
+                endPoint
+            ]);
+            const tracerLine = new THREE.Line(
+                tracerGeo,
+                new THREE.LineBasicMaterial({ color: w.tracerColor, transparent: true, opacity: 1 })
+            );
+            fxGroup.add(tracerLine);
+            state.tracers.push({ line: tracerLine, life: w.id === 2 ? 1.6 : 1.0 });
+
+            if (weaponAmmo[currentWeaponIdx] === 0) reloadWeapon();
+        }
+
+        // ============================================================
+        // 8. KONTROL INPUT
+        // ============================================================
+        window.addEventListener('contextmenu', e => e.preventDefault());
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        window.addEventListener('keydown', e => {
+            if (!state.playing) return;
+            if (e.key === 'Shift') state.holdingBreath = true;
+            if (e.key.toLowerCase() === 'r') reloadWeapon();
+            if (e.key.toLowerCase() === 'z') setZoom(currentZoomIdx + 1);
+            if (e.key >= '1' && e.key <= '6') selectWeapon(parseInt(e.key, 10) - 1);
+        });
+        window.addEventListener('keyup', e => {
+            if (e.key === 'Shift') state.holdingBreath = false;
+        });
+        window.addEventListener('wheel', e => {
+            if (!state.playing) return;
+            setZoom(e.deltaY < 0 ? currentZoomIdx + 1 : currentZoomIdx - 1);
+        }, { passive: true });
+
+        canvas.addEventListener('mousedown', e => {
+            if (!state.playing) return;
+            if (e.button === 2) { setZoom(currentZoomIdx + 1); return; }
+            if (e.button === 0) {
+                fireShot();
+                state.lastMouseX = e.clientX;
+                state.lastMouseY = e.clientY;
+            }
+        });
+        window.addEventListener('mousemove', e => {
+            if (!state.playing) return;
+            const sens = 0.0022 / ZOOM_LEVELS[currentZoomIdx];
+            const dx = e.movementX || (e.clientX - state.lastMouseX);
+            const dy = e.movementY || (e.clientY - state.lastMouseY);
+            state.yaw = Math.max(-1.15, Math.min(1.15, state.yaw - dx * sens * 1.1));
+            state.pitch = Math.max(-0.92, Math.min(0.45, state.pitch - dy * sens * 1.1));
+            state.lastMouseX = e.clientX;
+            state.lastMouseY = e.clientY;
+        });
+
+        document.getElementById('btn-start').addEventListener('click', () => { initAudio(); startMission(); });
+        document.getElementById('btn-play-again').addEventListener('click', startMission);
+        document.getElementById('btn-new-city').addEventListener('click', e => {
+            e.stopPropagation();
+            generateCityAndTargets();
+            showToast('KOTA BARU DIBANGUN', 'Tata letak & target diacak', 'text-cyan-300');
+        });
+        document.getElementById('btn-reset-targets').addEventListener('click', e => {
+            e.stopPropagation();
+            resetTargetsOnly();
+        });
+
+        function startMission() {
+            state.playing = true;
+            state.score = 0;
+            state.headshots = 0;
+            state.shotsFired = 0;
+            state.shotsHit = 0;
+            weaponAmmo = WEAPONS.map(w => w.ammoMax);
+            state.reloading = false;
+            state.stamina = 100;
+            state.startTime = performance.now();
+            updateWeaponHUD();
+            setZoom(0);
+
+            document.getElementById('hud-score').textContent = '0000';
+            document.getElementById('hud-headshots').textContent = '0';
+            document.getElementById('hud-ammo').textContent = state.ammo;
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('end-screen').classList.add('hidden');
+            document.getElementById('end-screen').classList.remove('flex');
+            document.getElementById('hud-container').classList.remove('hidden');
+
+            generateCityAndTargets();
+        }
+
+        function endMission() {
+            state.playing = false;
+            const mins = String(Math.floor(state.elapsedSeconds / 60)).padStart(2, '0');
+            const secs = String(Math.floor(state.elapsedSeconds % 60)).padStart(2, '0');
+            const acc = state.shotsFired > 0 ? Math.round((state.shotsHit / state.shotsFired) * 100) : 0;
+            document.getElementById('end-score').textContent = state.score;
+            document.getElementById('end-headshots').textContent = state.headshots;
+            document.getElementById('end-time').textContent = `${mins}:${secs}`;
+            document.getElementById('end-accuracy').textContent = `${acc}%`;
+            document.getElementById('end-screen').classList.remove('hidden');
+            document.getElementById('end-screen').classList.add('flex');
+        }
+
+        // ============================================================
+        // 9. LOOP ANIMASI UTAMA
+        // ============================================================
+        let lastTime = performance.now();
+        function animate(now = performance.now()) {
+            requestAnimationFrame(animate);
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+
+            // Update animasi target
+            state.targets.forEach(t => {
+                if (!t.alive) return;
+                if (t.type === 'human') {
+                    t.walkPhase += dt * t.speed * 1.4;
+                    const swing = Math.sin(t.walkPhase) * 0.5;
+                    t.parts.leftLeg.rotation.x = swing;
+                    t.parts.rightLeg.rotation.x = -swing;
+                    t.parts.leftArm.rotation.x = -swing * 0.7;
+
+                    if (t.axis === 'x') {
+                        t.root.position.x += t.dir * t.speed * dt;
+                        t.root.rotation.y = t.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+                        if (Math.abs(t.root.position.x) > 100) t.dir *= -1;
+                    } else {
+                        t.root.position.z += t.dir * t.speed * dt;
+                        t.root.rotation.y = t.dir > 0 ? 0 : Math.PI;
+                        if (Math.abs(t.root.position.z + 30) > 100) t.dir *= -1;
+                    }
+                } else if (t.type === 'vehicle') {
+                    t.parts.wheels.forEach(w => { w.rotation.x += dt * t.speed * 0.8; });
+                    if (t.axis === 'x') {
+                        t.root.position.x += t.dir * t.speed * dt;
+                        t.root.rotation.y = t.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+                        if (Math.abs(t.root.position.x) > 125) t.dir *= -1;
+                    } else {
+                        t.root.position.z += t.dir * t.speed * dt;
+                        t.root.rotation.y = t.dir > 0 ? 0 : Math.PI;
+                        if (Math.abs(t.root.position.z + 30) > 125) t.dir *= -1;
+                    }
+                } else if (t.type === 'heli') {
+                    t.angle += t.speed * dt;
+                    const nx = t.center.x + Math.cos(t.angle) * t.radius;
+                    const nz = t.center.z + Math.sin(t.angle) * t.radius;
+                    t.root.position.set(nx, t.center.y + Math.sin(t.angle * 2) * 2.5, nz);
+                    t.root.rotation.y = -t.angle;
+                    t.parts.mainRotor.rotation.y += dt * 18;
+                    t.parts.tailRotor.rotation.x += dt * 22;
+                } else if (t.type === 'radar') {
+                    t.parts.dishGroup.rotation.y += dt * 1.1;
+                    t.parts.beacon.rotation.y -= dt * 2.5;
+                }
+            });
+
+            // Update tracer peluru
+            for (let i = state.tracers.length - 1; i >= 0; i--) {
+                const tr = state.tracers[i];
+                tr.life -= dt * 2.8;
+                if (tr.life <= 0) {
+                    fxGroup.remove(tr.line);
+                    tr.line.geometry.dispose();
+                    tr.line.material.dispose();
+                    state.tracers.splice(i, 1);
+                } else {
+                    tr.line.material.opacity = Math.min(1, tr.life);
+                }
+            }
+
+            // Update Proyektil Fisik 3D (Granat, RPG, Bazooka Nuklir)
+            for (let i = state.projectiles.length - 1; i >= 0; i--) {
+                const pr = state.projectiles[i];
+                pr.life -= dt;
+                const prevPos = pr.mesh.position.clone();
+                pr.vel.y -= pr.weapon.gravity * dt;
+                pr.vel.x += state.wind * 0.45 * pr.weapon.windMult * dt;
+                pr.mesh.position.addScaledVector(pr.vel, dt);
+                pr.mesh.lookAt(pr.mesh.position.clone().add(pr.vel));
+
+                // Jejak asap / garis wireframe di belakang roket
+                const trailGeo = new THREE.BufferGeometry().setFromPoints([prevPos, pr.mesh.position.clone()]);
+                const trailLine = new THREE.Line(
+                    trailGeo,
+                    new THREE.LineBasicMaterial({ color: pr.weapon.tracerColor, transparent: true, opacity: 0.85 })
+                );
+                fxGroup.add(trailLine);
+                state.tracers.push({ line: trailLine, life: pr.weapon.id === 5 ? 1.5 : 0.7 });
+
+                // Cek tabrakan tanah, target, atau habis waktu
+                let hit = pr.mesh.position.y <= 0.5 || pr.life <= 0;
+                if (!hit) {
+                    const hitDist = pr.weapon.id === 5 ? 5.5 : 4.2;
+                    for (const t of state.targets) {
+                        if (t.alive && t.root.position.distanceTo(pr.mesh.position) <= hitDist) {
+                            hit = true;
+                            break;
+                        }
+                    }
+                }
+                if (hit) {
+                    const boomPos = pr.mesh.position.clone();
+                    if (boomPos.y < 0.5) boomPos.y = 0.5;
+                    fxGroup.remove(pr.mesh);
+                    state.projectiles.splice(i, 1);
+                    detonateProjectile(boomPos, pr.weapon);
+                }
+            }
+
+            // Update Gelombang Kejut Bola Wireframe
+            for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+                const sw = state.shockwaves[i];
+                sw.radius += sw.speed * dt;
+                sw.mesh.scale.set(sw.radius, sw.radius, sw.radius);
+                const prog = sw.radius / sw.maxRadius;
+                sw.mesh.material.opacity = Math.max(0, 1 - prog);
+                if (sw.radius >= sw.maxRadius) {
+                    fxGroup.remove(sw.mesh);
+                    sw.mesh.geometry.dispose();
+                    sw.mesh.material.dispose();
+                    state.shockwaves.splice(i, 1);
+                }
+            }
+
+            // Update Awan Jamur Nuklir 3D
+            for (let i = state.nukeClouds.length - 1; i >= 0; i--) {
+                const nc = state.nukeClouds[i];
+                nc.life -= dt;
+                nc.grow = Math.min(1.55, nc.grow + dt * 0.48);
+                nc.group.scale.set(nc.grow, nc.grow * 1.15, nc.grow);
+                nc.group.rotation.y += dt * 0.14;
+                if (nc.life <= 0) {
+                    fxGroup.remove(nc.group);
+                    state.nukeClouds.splice(i, 1);
+                } else if (nc.life < 2.0) {
+                    const fade = nc.life / 2.0;
+                    nc.group.traverse(c => { if (c.material) c.material.opacity = fade; });
+                }
+            }
+
+            // Update partikel ledakan
+            for (let i = state.particles.length - 1; i >= 0; i--) {
+                const p = state.particles[i];
+                p.life -= dt * 1.3;
+                if (p.life <= 0) {
+                    fxGroup.remove(p.mesh);
+                    p.mesh.geometry.dispose();
+                    p.mesh.material.dispose();
+                    state.particles.splice(i, 1);
+                } else {
+                    p.vel.y -= 28 * dt;
+                    p.mesh.position.addScaledVector(p.vel, dt);
+                    p.mesh.rotation.x += dt * 5;
+                    p.mesh.rotation.y += dt * 4;
+                    p.mesh.material.opacity = p.life;
+                }
+            }
+
+            if (state.playing) {
+                state.elapsedSeconds = (now - state.startTime) / 1000;
+                const mins = String(Math.floor(state.elapsedSeconds / 60)).padStart(2, '0');
+                const secs = String(Math.floor(state.elapsedSeconds % 60)).padStart(2, '0');
+                document.getElementById('hud-timer').textContent = `${mins}:${secs}`;
+
+                const diffCfg = DIFFICULTIES[selectedDiff];
+                let swayAmp = 0.007 * diffCfg.swayMult;
+                if (state.holdingBreath && state.stamina > 0) {
+                    state.stamina = Math.max(0, state.stamina - dt * 30);
+                    swayAmp = 0.0007;
+                    document.getElementById('hud-breath-status').textContent = 'TERTAHAN';
+                } else {
+                    state.stamina = Math.min(100, state.stamina + dt * 20);
+                    document.getElementById('hud-breath-status').textContent = state.stamina < 25 ? 'LELAH' : 'NORMAL';
+                }
+                document.getElementById('hud-stamina-bar').style.width = `${state.stamina}%`;
+
+                state.swayTime += dt;
+                state.recoilPitch *= Math.pow(0.04, dt);
+                state.shakeIntensity *= Math.pow(0.08, dt);
+                const shakeX = (Math.random() - 0.5) * state.shakeIntensity * 0.09;
+                const shakeY = (Math.random() - 0.5) * state.shakeIntensity * 0.09;
+                camera.rotation.order = 'YXZ';
+                camera.rotation.y = state.yaw + Math.sin(state.swayTime * 1.4) * swayAmp + shakeX;
+                camera.rotation.x = state.pitch + Math.cos(state.swayTime * 2.1) * swayAmp * 0.7 + state.recoilPitch + shakeY;
+                const targetMeshes = [];
+                state.targets.forEach(t => { if (t.alive) targetMeshes.push(...t.hitMeshes); });
+                const targetLock = raycaster.intersectObjects(targetMeshes, false);
+                const allHits = targetLock.length > 0 ? targetLock : raycaster.intersectObjects(cityGroup.children, true);
+
+                if (allHits.length > 0) {
+                    const dist = Math.round(allHits[0].distance);
+                    document.getElementById('hud-range').textContent = `${dist} m`;
+                    document.getElementById('scope-range-svg').textContent = `JARAK: ${dist} M`;
+                } else {
+                    document.getElementById('hud-range').textContent = '--- m';
+                    document.getElementById('scope-range-svg').textContent = 'JARAK: --- M';
+                }
+
+                document.getElementById('scope-lock-svg').textContent =
+                    targetLock.length > 0 ? (targetLock[0].object.userData.part === 'head' ? '[LOCK: HEADSHOT]' : '[TARGET LOCKED]') : '';
+
+                renderMinimap();
+            } else {
+                camera.rotation.order = 'YXZ';
+                camera.rotation.y = Math.sin(now * 0.00022) * 0.32;
+                camera.rotation.x = -0.26;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            buildArsenalUI();
+            updateWeaponHUD();
+            generateCityAndTargets();
+            animate();
+        };
+    </script>
+</body>
+</html>
